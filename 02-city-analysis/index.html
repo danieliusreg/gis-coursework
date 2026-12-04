@@ -1,0 +1,290 @@
+
+<!doctype html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lietuvos miestų analizė</title>
+<script type="module" src="https://js.arcgis.com/5.1/"></script>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
+header {
+    height: 64px; padding: 12px 22px; background: #163957;
+    color: white; display: flex; flex-direction: column; justify-content: center;
+}
+header strong { font-size: 20px; }
+header small { color: #d5e2ee; margin-top: 3px; }
+main { height: calc(100% - 64px); display: flex; }
+aside {
+    width: 280px; flex-shrink: 0; overflow-y: auto;
+    background: #f3f6f9; padding: 14px; border-right: 1px solid #d5e0ea;
+}
+section {
+    background: white; border: 1px solid #dce4eb; border-radius: 9px;
+    padding: 13px; margin-bottom: 12px;
+}
+h3 { margin: 0 0 10px; color: #163957; font-size: 14px; }
+button, select {
+    width: 100%; padding: 9px; margin: 5px 0; cursor: pointer;
+    border: 1px solid #c8d2dd; border-radius: 5px; background: white;
+}
+button:hover { background: #edf3f9; }
+.primary { background: #163957; color: white; }
+.primary:hover { background: #28537b; }
+label { display: block; font-size: 12px; margin-top: 8px; }
+p { font-size: 12px; line-height: 1.5; color: #637386; }
+#atstumas { font-weight: bold; color: #163957; }
+#miestoInfo { background: #edf4fa; padding: 9px; border-radius: 5px; }
+arcgis-map { flex: 1; min-width: 0; }
+
+</style>
+</head>
+<body>
+<header>
+    <strong>Lietuvos miestų analizė</strong>
+    <small>Interaktyvus Lietuvos miestų tyrinėjimas</small>
+</header>
+<main>
+    <aside>
+        <section>
+            <h3>Miestų filtravimas</h3>
+            <select id="filtras">
+                <option value="visi">Visi miestai</option>
+                <option value="Didieji">Didieji miestai</option>
+                <option value="Kiti">Kiti miestai</option>
+            </select>
+            <p id="kiekis">Rodomi 25 miestai</p>
+        </section>
+        <section>
+            <h3>Miestų grupavimas</h3>
+            <button id="grupavimas">Įjungti grupavimą</button>
+        </section>
+        <section>
+            <h3> Atstumo matavimas</h3>
+            <button id="matuoti">Matuoti pele (2 taškai)</button>
+            <label for="nuo">Nuo miesto</label>
+            <select id="nuo"></select>
+            <label for="iki">Iki miesto</label>
+            <select id="iki"></select>
+            <button id="skaiciuoti" class="primary">Skaičiuoti tarp miestų</button>
+            <button id="valyti">Išvalyti matavimą</button>
+            <p id="atstumas">Pasirink matavimo būdą.</p>
+        </section>
+        <section>
+            <h3>Miesto informacija</h3>
+            <p id="miestoInfo">Paspausk mėlyną miesto tašką.</p>
+        </section>
+        <section>
+            <h3>Žemėlapio išsaugojimas</h3>
+            <button id="issaugoti" class="primary">Išsaugoti PNG</button>
+        </section>
+    </aside>
+    <arcgis-map id="zemelapis" basemap="topo-vector" center="23.9,55.2" zoom="7">
+        <arcgis-sketch slot="top-right" creation-mode="update"></arcgis-sketch>
+    </arcgis-map>
+</main>
+<script type="module">
+// Importuojame reikalingas ArcGIS klases
+const [FeatureLayer, GraphicsLayer, Graphic, geodeticLengthOperator, reactiveUtils] =
+    await $arcgis.import([
+        "@arcgis/core/layers/FeatureLayer.js",
+        "@arcgis/core/layers/GraphicsLayer.js",
+        "@arcgis/core/Graphic.js",
+        "@arcgis/core/geometry/operators/geodeticLengthOperator.js",
+        "@arcgis/core/core/reactiveUtils.js"
+    ]);
+const map = document.querySelector("#zemelapis");
+await map.viewOnReady();
+const $ = id => document.getElementById(id);
+
+// 25 Lietuvos miestai: x - ilguma, y - platuma
+const miestai = [
+    { name: "Vilnius", x: 25.2797, y: 54.6872, grupe: "Didieji" },
+    { name: "Kaunas", x: 23.9036, y: 54.8985, grupe: "Didieji" },
+    { name: "Klaipėda", x: 21.1443, y: 55.7033, grupe: "Didieji" },
+    { name: "Šiauliai", x: 23.3137, y: 55.9349, grupe: "Didieji" },
+    { name: "Panevėžys", x: 24.3598, y: 55.7348, grupe: "Didieji" },
+    { name: "Alytus", x: 24.0498, y: 54.3964, grupe: "Kiti" },
+    { name: "Marijampolė", x: 23.3500, y: 54.5599, grupe: "Kiti" },
+    { name: "Utena", x: 25.5992, y: 55.4976, grupe: "Kiti" },
+    { name: "Telšiai", x: 22.2470, y: 55.9813, grupe: "Kiti" },
+    { name: "Tauragė", x: 22.2897, y: 55.2522, grupe: "Kiti" },
+    { name: "Palanga", x: 21.1175, y: 55.9175, grupe: "Kiti" },
+    { name: "Šilutė", x: 21.4785, y: 55.3500, grupe: "Kiti" },
+    { name: "Plungė", x: 21.8480, y: 55.7172, grupe: "Kiti" },
+    { name: "Mažeikiai", x: 22.3330, y: 56.3150, grupe: "Kiti" },
+    { name: "Naujoji Akmenė", x: 22.9330, y: 56.2000, grupe: "Kiti" },
+    { name: "Kelmė", x: 22.7500, y: 55.6000, grupe: "Kiti" },
+    { name: "Kėdainiai", x: 23.9727, y: 55.2878, grupe: "Kiti" },
+    { name: "Ukmergė", x: 24.7600, y: 55.2500, grupe: "Kiti" },
+    { name: "Biržai", x: 24.8800, y: 56.2000, grupe: "Kiti" },
+    { name: "Rokiškis", x: 25.4000, y: 55.9500, grupe: "Kiti" },
+    { name: "Anykščiai", x: 25.1000, y: 55.6000, grupe: "Kiti" },
+    { name: "Zarasai", x: 26.1600, y: 55.7300, grupe: "Kiti" },
+    { name: "Visaginas", x: 26.4300, y: 55.3400, grupe: "Kiti" },
+    { name: "Druskininkai", x: 24.0300, y: 54.0100, grupe: "Kiti" },
+    { name: "Prienai", x: 24.1800, y: 54.6500, grupe: "Kiti" }
+];
+
+// 1. FeatureLayer ir filtravimas
+const sluoksnis = new FeatureLayer({
+    source: miestai.map((m,i) => ({
+        geometry: { type: "point", longitude: m.x, latitude: m.y },
+        attributes: { ObjectID: i+1, pavadinimas: m.name, grupe: m.grupe }
+    })),
+    objectIdField: "ObjectID",
+    geometryType: "point",
+    spatialReference: { wkid: 4326 },
+    fields: [
+        { name: "ObjectID", type: "oid" },
+        { name: "pavadinimas", type: "string" },
+        { name: "grupe", type: "string" }
+    ],
+    renderer: {
+        type: "simple",
+        symbol: {
+            type: "simple-marker", color: "#2563eb", size: 11,
+            outline: { color: "white", width: 1 }
+        }
+    },
+    popupTemplate: { title: "{pavadinimas}", content: "Kategorija: {grupe}" }
+});
+map.map.add(sluoksnis);
+const sluoksnioVaizdas = await map.whenLayerView(sluoksnis);
+$("filtras").onchange = () => {
+    const grupe = $("filtras").value;
+    sluoksnioVaizdas.filter = grupe === "visi" ? null :
+        { where: "grupe = '" + grupe + "'" };
+    const kiekis = miestai.filter(m => grupe === "visi" || m.grupe === grupe).length;
+    $("kiekis").textContent = `Rodomi ${kiekis} iš ${miestai.length} miestų`;
+};
+
+// 2. Grupavimas
+$("grupavimas").onclick = () => {
+    if (sluoksnis.featureReduction) {
+        sluoksnis.featureReduction = null;
+        $("grupavimas").textContent = "Įjungti grupavimą";
+    } else {
+        sluoksnis.featureReduction = {
+            type: "cluster", clusterRadius: "60px",
+            clusterMinSize: "24px", clusterMaxSize: "45px",
+            popupTemplate: {
+                title: "Miestų grupė", content: "Miestų skaičius: {cluster_count}"
+            },
+            labelingInfo: [{
+                labelExpressionInfo: { expression: "$feature.cluster_count" },
+                symbol: {
+                    type: "text", color: "white",
+                    font: { size: 12, weight: "bold" }
+                },
+                labelPlacement: "center-center",
+                deconflictionStrategy: "none"
+            }]
+        };
+        $("grupavimas").textContent = "Išjungti grupavimą";
+    }
+};
+
+
+// 4. Atstumo matavimas pele arba tarp pasirinktų miestų
+const matavimoSluoksnis = new GraphicsLayer();
+map.map.add(matavimoSluoksnis);
+await geodeticLengthOperator.load();
+let matuojama = false;
+let taskai = [];
+for (const m of miestai) {
+    $("nuo").add(new Option(m.name, m.name));
+    $("iki").add(new Option(m.name, m.name));
+}
+$("nuo").value = "Vilnius";
+$("iki").value = "Kaunas";
+function isvalyti() {
+    matuojama = false;
+    taskai = [];
+    matavimoSluoksnis.removeAll();
+}
+function nupiestiTaska(p) {
+    matavimoSluoksnis.add(new Graphic({
+        geometry: { type: "point", longitude: p.x, latitude: p.y },
+        symbol: { type: "simple-marker", color: "red", size: 10 }
+    }));
+}
+function atstumasTarp(a,b) {
+    const linija = new Graphic({
+        geometry: {
+            type: "polyline", paths: [[[a.x,a.y],[b.x,b.y]]],
+            spatialReference: { wkid: 4326 }
+        },
+        symbol: { type: "simple-line", color: "red", width: 3 }
+    });
+    matavimoSluoksnis.add(linija);
+    nupiestiTaska(a);
+    nupiestiTaska(b);
+    return geodeticLengthOperator.execute(linija.geometry, { unit: "kilometers" });
+}
+$("matuoti").onclick = () => {
+    isvalyti();
+    matuojama = true;
+    $("atstumas").textContent = "Paspausk du taškus žemėlapyje.";
+};
+$("skaiciuoti").onclick = () => {
+    isvalyti();
+    const a = miestai.find(m => m.name === $("nuo").value);
+    const b = miestai.find(m => m.name === $("iki").value);
+    if (a === b) {
+        $("atstumas").textContent = "Pasirink du skirtingus miestus.";
+        return;
+    }
+    const km = atstumasTarp(a,b);
+    $("atstumas").textContent = `${a.name} – ${b.name}: ${km.toFixed(2)} km`;
+    map.goTo({ center: [(a.x+b.x)/2,(a.y+b.y)/2], zoom: 7 }).catch(() => {});
+};
+$("valyti").onclick = () => {
+    isvalyti();
+    $("atstumas").textContent = "Matavimas išvalytas.";
+};
+map.addEventListener("arcgisViewClick", e => {
+    if (!matuojama || !e.detail.mapPoint) return;
+    const p = e.detail.mapPoint;
+    taskai.push({ x: p.longitude, y: p.latitude });
+    if (taskai.length === 1) {
+        nupiestiTaska(taskai[0]);
+        $("atstumas").textContent = "Pasirink antrą tašką.";
+    } else {
+        matavimoSluoksnis.removeAll();
+        const km = atstumasTarp(taskai[0],taskai[1]);
+        $("atstumas").textContent = `Atstumas: ${km.toFixed(2)} km`;
+        matuojama = false;
+    }
+});
+
+// Papildoma informacija apie pasirinktą miestą
+reactiveUtils.watch(() => map.view.popup?.selectedFeature, objektas => {
+    const pavadinimas = objektas?.attributes?.pavadinimas;
+    const miestas = miestai.find(m => m.name === pavadinimas);
+    if (!miestas) return;
+    $("miestoInfo").textContent =
+        `${miestas.name} | ${miestas.grupe} | Ilguma: ${miestas.x.toFixed(4)}, ` +
+        `platuma: ${miestas.y.toFixed(4)}`;
+});
+
+// 5. Žemėlapio išsaugojimas kaip PNG
+$("issaugoti").onclick = async () => {
+    try {
+        //sukuria nuotruaka
+        const nuotrauka = await map.view.takeScreenshot();
+        const nuoroda = document.createElement("a");
+        nuoroda.href = nuotrauka.dataUrl;
+        nuoroda.download = "Lietuvos_miestu_analize.png";
+        document.body.appendChild(nuoroda);
+        nuoroda.click();
+        nuoroda.remove();
+    } catch (klaida) {
+        alert("Nepavyko išsaugoti žemėlapio.");
+        console.error(klaida);
+    }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.env
+.env.*
+*.tgz
+Library/
+Temp/
+Logs/
+UserSettings/

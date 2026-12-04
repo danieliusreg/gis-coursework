@@ -1,0 +1,95 @@
+
+<!doctype html>
+<html lang="lt">
+<head>
+    <meta charset="utf-8">
+    <title>Lietuvos 3D žemėlapis</title>
+
+    <script type="module" src="https://js.arcgis.com/5.1/"></script>
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+        arcgis-scene {
+            height: 100%;
+            width: 100%;
+        }
+        
+        #mygtukai {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            z-index: 10;
+        }
+
+        button {
+            padding: 10px;
+            cursor: pointer;
+        }
+
+    </style>
+</head>
+
+<body>
+
+    <arcgis-scene id="scena"
+        basemap="satellite"
+        ground="world-elevation"
+        camera-position="25.2797,54.6872,15000"
+        camera-tilt="65"
+        camera-heading="0">
+
+        <arcgis-zoom slot="top-left"></arcgis-zoom>
+        <arcgis-compass slot="top-left"></arcgis-compass>
+
+    </arcgis-scene>
+
+    
+    <div id="mygtukai">
+        <button onclick="rodytiMiesta(25.2797, 54.6872)">Vilnius</button>
+        <button onclick="rodytiMiesta(23.9036, 54.8985)">Kaunas</button>
+        <button onclick="rodytiMiesta(21.1443, 55.7033)">Klaipėda</button>
+    </div>
+
+
+    
+    <script type="module">
+
+        // 9. Realistine aplinka
+
+        const scena = document.querySelector("#scena");
+        await scena.viewOnReady();
+
+        scena.environment = {
+            atmosphereEnabled: true,
+            starsEnabled: true,
+
+            lighting: {
+                type: "sun",
+                date: new Date("2026-07-15T23:00:00+03:00"),
+                directShadowsEnabled: true
+            }
+        };
+
+
+        // 10. Kameros valdymas
+
+
+        window.rodytiMiesta = function(x, y) {
+            scena.goTo({
+                center: [x, y],
+                zoom: 12,
+                tilt: 65,
+                heading: 0
+            });
+        };
+
+
+</script>
+
+
+
+</body>
+</html>
